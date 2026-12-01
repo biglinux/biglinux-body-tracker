@@ -1,0 +1,63 @@
+name: Build Package
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ "*" ]
+
+permissions: {}
+
+jobs:
+  # The portable executables, published as a GitHub release.
+  release:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Use pyinstaller on ubuntu
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install \
+          python3-tk \
+          x11-xserver-utils
+          cd body-tracker
+          ./install_pip_deps.sh
+          ./pyinstaller_run.sh
+          # Copy files in usr folder for add icon in system menu
+          cp -Rf ../usr dist/big_head_tracker/usr
+          # Make with folder to open faster
+          tar -czvf big-head-tracker-$(date +'%Y-%d-%m-%H-%M').tar.gz -C dist big_head_tracker/
+          rm -R dist
+          # Make in one file like portable mode
+          ./install_pip_deps.sh
+          ./pyinstaller_run.sh -F
+          mv dist/big_head_tracker big-head-tracker.run
+          rm -R dist
+
+      - name: Create GitHub Release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG_NAME="Pyinstaller_package_$(date +'%Y-%d-%m-%H-%M')"
+          gh release create "$TAG_NAME" ./body-tracker/big-head* \
+            --title "Release $TAG_NAME" \
+            --notes "Automated release created for version $TAG_NAME"
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send Hooks BigLinux Build Package
+        shell: bash
+        # Passed through the environment: a branch name expanded into the script
+        # could close its quotes and run commands with the token.
+        env:
+          WEBHOOK_TOKEN: ${{ secrets.WEBHOOK_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          curl -X POST -H "Accept: application/json" -H "Authorization: token $WEBHOOK_TOKEN" --data "$(jq -n --arg repository "$REPOSITORY" --arg branch "$BRANCH" '{event_type: $repository, client_payload: {branch: $branch, url: "https://github.com/\($repository)", version: "1.2.3"}}')" https://api.github.com/repos/BigLinux-Package-Build/build-package/dispatches
+          curl -X POST -H "Accept: application/json" -H "Authorization: token $WEBHOOK_TOKEN" --data "$(jq -n --arg repository "$REPOSITORY" --arg branch "$BRANCH" '{event_type: $repository, client_payload: {branch: $branch, url: "https://github.com/\($repository)"}}')" https://api.github.com/repos/BigLinux-Package-Build/build-package-ARM/dispatches
